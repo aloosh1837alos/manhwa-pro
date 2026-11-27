@@ -11,7 +11,8 @@ module.exports = async (req, res) => {
 
     const cleanKey = apiKey.trim();
 
-    if (cleanKey.startsWith('AIza')) {
+    // أي مفتاح لا يبدأ بـ sk-or- يتم التعامل معه كمفتاح Google Gemini (AIza أو AQ.)
+    if (!cleanKey.startsWith('sk-or-')) {
       const geminiModel = (model && !model.includes('/')) ? model : 'gemini-2.5-flash';
       const contents = (Array.isArray(messages) ? messages : []).map((m) => {
         const parts = [];
@@ -58,6 +59,7 @@ module.exports = async (req, res) => {
       return res.status(200).json({ reply });
     }
 
+    // OpenRouter API
     const finalMessages = [];
     if (systemPrompt) finalMessages.push({ role: 'system', content: systemPrompt });
     if (Array.isArray(messages)) finalMessages.push(...messages);
