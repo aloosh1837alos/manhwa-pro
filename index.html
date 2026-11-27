@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Manhwa-Pro | متعقب المانهوا والأنمي الذكي</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Tajawal', sans-serif; background: #090d16; color: #f1f5f9; -webkit-tap-highlight-color: transparent; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .card-cover { aspect-ratio: 2 / 3; object-fit: cover; }
+    .glass { background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px); }
+  </style>
+</head>
+<body class="pb-24 min-h-screen">
+
+  <!-- Header -->
+  <header class="sticky top-0 z-30 glass border-b border-slate-800/80 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 flex items-center justify-center font-extrabold text-slate-950 text-lg shadow-lg shadow-emerald-500/20">M</div>
+      <div>
+        <h1 class="font-extrabold text-base leading-tight text-white">Manhwa-Pro</h1>
+        <p class="text-[11px] text-slate-400">مكتبتك + رادار AI الذكي</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btn-roulette" title="روليت الاختيار" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-lg">🎲</button>
+      <button id="btn-settings" title="الإعدادات" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 flex items-center justify-center text-lg">⚙️</button>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="max-w-3xl mx-auto px-3 pt-4">
+
+    <!-- TAB 1: EXPLORE -->
+    <section id="tab-explore" class="tab-section space-y-4">
+      <!-- Search Bar -->
+      <div class="flex gap-2">
+        <input id="explore-search" type="text" placeholder="ابحث بالاسم عن مانهوا، مانها، مانغا أو أنمي..." class="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-emerald-500" />
+        <button id="explore-search-btn" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-4 rounded-xl text-sm">بحث</button>
+      </div>
+
+      <!-- Media Type Pills -->
+      <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button data-type="MANHWA" class="type-pill active px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500 text-slate-950 whitespace-nowrap">🇰🇷 مانهوا</button>
+        <button data-type="MANHUA" class="type-pill px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 whitespace-nowrap">🇨🇳 مانها</button>
+        <button data-type="MANGA" class="type-pill px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 whitespace-nowrap">🇯🇵 مانغا</button>
+        <button data-type="ANIME" class="type-pill px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 whitespace-nowrap">🎬 أنمي</button>
+      </div>
+
+      <!-- Sort & Strict Filters -->
+      <div class="grid grid-cols-3 gap-2">
+        <select id="explore-sort" class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-xs">
+          <option value="TRENDING_DESC">🔥 الترند الآن</option>
+          <option value="POPULARITY_DESC">👑 الأكثر قراءة</option>
+          <option value="SCORE_DESC">⭐ الأعلى تقييماً</option>
+        </select>
+        <select id="explore-status" class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-xs">
+          <option value="">كل الحالات</option>
+          <option value="FINISHED">✅ مكتمل فقط</option>
+          <option value="RELEASING">⏳ مستمر</option>
+        </select>
+        <select id="explore-min-ch" class="bg-slate-900 border border-slate-800 rounded-xl px-2.5 py-2 text-xs">
+          <option value="0">أي عدد فصول</option>
+          <option value="100">+100 فصل</option>
+          <option value="150">+150 فصل</option>
+          <option value="200">+200 فصل</option>
+        </select>
+      </div>
+
+      <!-- Micro-Tropes Hybrid AI Box -->
+      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-extrabold text-emerald-400">✨ تصنيفات دقيقة بالذكاء الاصطناعي (Micro-Tropes)</h2>
+          <span class="text-[10px] text-slate-400">يرشح + يجلب الأغلفة تلقائياً</span>
+        </div>
+        <div id="trope-chips" class="flex flex-wrap gap-1.5"></div>
+        <div class="flex gap-2">
+          <input id="trope-custom" type="text" placeholder="أو اكتب قصتك: مثلاً دخل رواية مكان زوج البطلة ومكتملة..." class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-cyan-500" />
+          <button id="trope-go-btn" class="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-3.5 rounded-xl text-xs whitespace-nowrap">اكتشف بالـ AI</button>
+        </div>
+        <div id="trope-status" class="text-xs text-cyan-300 hidden"></div>
+      </div>
+
+      <!-- Results Grid -->
+      <div id="explore-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      <div id="explore-loader" class="text-center py-6 text-slate-400 text-sm hidden">جاري التحميل...</div>
+    </section>
+
+    <!-- TAB 2: LIBRARY -->
+    <section id="tab-library" class="tab-section hidden space-y-4">
+      <div class="flex gap-2 overflow-x-auto no-scrollbar pb-1">
+        <button data-lib="reading" class="lib-pill active px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500 text-slate-950 whitespace-nowrap">📖 أتابعه</button>
+        <button data-lib="binge" class="lib-pill px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 whitespace-nowrap">⏳ تجميع فصول</button>
+        <button data-lib="plan" class="lib-pill px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 whitespace-nowrap">📌 قائمة الانتظار</button>
+        <button data-lib="completed" class="lib-pill px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 whitespace-nowrap">✅ مكتمل</button>
+      </div>
+      <div id="library-list" class="space-y-3"></div>
+    </section>
+
+    <!-- TAB 3: MANHWA FINDER -->
+    <section id="tab-finder" class="tab-section hidden space-y-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3">
+        <h2 class="font-extrabold text-base text-white">🔍 كاشف المانهوا (ملخصات يوتيوب وفيسبوك)</h2>
+        <p class="text-xs text-slate-400">ارفع لقطة شاشة (سكرين شوت) من الفيديو أو اكتب وصف الأحداث، والذكاء الاصطناعي راح يكشف اسمها ويعرض لك غلافها الرسمي للمقارنة.</p>
+
+        <label class="block border-2 border-dashed border-slate-700 hover:border-emerald-500 rounded-2xl p-4 text-center cursor-pointer transition">
+          <input id="finder-file" type="file" accept="image/*" class="hidden" />
+          <div id="finder-preview-wrap" class="hidden mb-2">
+            <img id="finder-preview" class="max-h-48 mx-auto rounded-xl border border-slate-700" />
+          </div>
+          <div class="text-sm font-bold text-emerald-400">📸 اضغط لرفع لقطة شاشة من الفيديو</div>
+          <div class="text-[11px] text-slate-500 mt-1">اختياري — يُفضل صورة واضحة لوجه البطل</div>
+        </label>
+
+        <textarea id="finder-plot" rows="3" placeholder="اكتب وصف القصة من الفيديو (مثلاً: بطل خانته حبيبته ورجع بالزمن 10 سنين وظهر له نظام متجر...)" class="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-sm focus:outline-none focus:border-emerald-500"></textarea>
+
+        <div class="flex gap-2">
+          <button id="finder-go" class="flex-1 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl text-sm">🔍 اكشف اسم المانهوا</button>
+          <a href="https://lens.google.com/" target="_blank" class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold px-3.5 py-2.5 rounded-xl text-xs flex items-center">Google Lens ↗</a>
+        </div>
+      </div>
+
+      <div id="finder-output" class="hidden space-y-3">
+        <div id="finder-text" class="bg-slate-900 border border-slate-800 rounded-2xl p-4 text-sm whitespace-pre-wrap leading-relaxed"></div>
+        <h3 class="text-xs font-bold text-slate-400 px-1">الأغلفة المطابقة من AniList (قارن واضغط للإضافة):</h3>
+        <div id="finder-cards" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: TOP 10 & STATS -->
+    <section id="tab-top10" class="tab-section hidden space-y-4">
+      <!-- Stats -->
+      <div id="stats-grid" class="grid grid-cols-3 gap-2"></div>
+
+      <!-- Top 10 Header -->
+      <div class="flex items-center justify-between">
+        <div>
+          <h2 class="font-extrabold text-base">🏆 قائمة التوب 10 (مرجع ذوقك)</h2>
+          <p class="text-[11px] text-slate-400">يعتمد عليها المستشار تلقائياً في كل ترشيحاته</p>
+        </div>
+        <button id="btn-sorter" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-xl text-xs">⚔️ بطولة الترتيب</button>
+      </div>
+      <div id="top10-list" class="space-y-2"></div>
+
+      <!-- Backup JSON -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-2">
+        <h3 class="font-bold text-sm">💾 النسخ الاحتياطي ونقل المكتبة</h3>
+        <div class="flex gap-2">
+          <button id="btn-export" class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 py-2 rounded-xl text-xs font-bold">⬇️ تصدير ملف النسخة (JSON)</button>
+          <label class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 py-2 rounded-xl text-xs font-bold text-center cursor-pointer">
+            ⬆️ استيراد نسخة
+            <input id="input-import" type="file" accept=".json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: AI ADVISOR CHAT -->
+    <section id="tab-ai" class="tab-section hidden space-y-3">
+      <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        <button data-q="رشّح لي 5 مانهوات طويلة (فوق 150 فصل) ومكتملة بنهاية حقيقية مرضية تشبه قائمة التوب 10 عندي، بدون تكرار أي عمل في مكتبتي." class="ai-quick whitespace-nowrap bg-slate-800 border border-slate-700 text-emerald-400 px-3 py-1.5 rounded-full text-xs">🎯 ترشيح حسب ذوقي</button>
+        <button data-q="من قائمة الانتظار عندي، شنو أفضل عمل أبدأ فيه اليوم وليش؟ رتبهم لي حسب الأولوية." class="ai-quick whitespace-nowrap bg-slate-800 border border-slate-700 text-cyan-400 px-3 py-1.5 rounded-full text-xs">📌 شنو أبدأ اليوم؟</button>
+        <button data-q="حلّل ذوقي في المانهوا والأنمي بناءً على مكتبتي وتقييماتي، وشنو الأعمال المخفية (Underrated) اللي راح تعجبني؟" class="ai-quick whitespace-nowrap bg-slate-800 border border-slate-700 text-amber-400 px-3 py-1.5 rounded-full text-xs">🧠 حلل ذوقي</button>
+      </div>
+
+      <div id="ai-chat-box" class="bg-slate-900 border border-slate-800 rounded-2xl p-3 h-[55vh] overflow-y-auto space-y-3 text-sm">
+        <div class="bg-slate-800/80 rounded-2xl p-3 text-slate-200">
+          أهلاً بك! أنا مستشارك الذكي في <b>Manhwa-Pro</b>. أقرأ مكتبتك، تقييماتك، وقائمة التوب 10 تلقائياً. اسألني عن أي ترشيح، نهاية عمل، أو مقارنة!
+        </div>
+      </div>
+
+      <div class="flex gap-2">
+        <input id="ai-input" type="text" placeholder="اكتب سؤالك للمستشار..." class="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-emerald-500" />
+        <button id="ai-send" class="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-4 rounded-xl text-sm">إرسال</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav class="fixed bottom-0 inset-x-0 z-30 glass border-t border-slate-800 px-2 py-2">
+    <div class="max-w-3xl mx-auto grid grid-cols-5 gap-1">
+      <button data-tab="explore" class="nav-btn active flex flex-col items-center py-1 rounded-xl text-emerald-400">
+        <span class="text-lg">🔥</span><span class="text-[10px] font-bold">استكشاف</span>
+      </button>
+      <button data-tab="library" class="nav-btn flex flex-col items-center py-1 rounded-xl text-slate-400">
+        <span class="text-lg">📚</span><span class="text-[10px] font-bold">مكتبتي</span>
+      </button>
+      <button data-tab="finder" class="nav-btn flex flex-col items-center py-1 rounded-xl text-slate-400">
+        <span class="text-lg">🔍</span><span class="text-[10px] font-bold">كاشف</span>
+      </button>
+      <button data-tab="top10" class="nav-btn flex flex-col items-center py-1 rounded-xl text-slate-400">
+        <span class="text-lg">🏆</span><span class="text-[10px] font-bold">التوب 10</span>
+      </button>
+      <button data-tab="ai" class="nav-btn flex flex-col items-center py-1 rounded-xl text-slate-400">
+        <span class="text-lg">🤖</span><span class="text-[10px] font-bold">المستشار</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Detail Modal -->
+  <div id="detail-modal" class="fixed inset-0 z-50 bg-black/80 hidden items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-slate-900 border border-slate-800 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-4 space-y-4">
+      <div id="detail-body"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="fixed inset-0 z-50 bg-black/80 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-3xl p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="font-extrabold text-base">⚙️ إعدادات OpenRouter والفلترة</h3>
+        <button id="close-settings" class="text-slate-400 hover:text-white text-xl">&times;</button>
+      </div>
+      <div class="space-y-3 text-sm">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">مفتاح OpenRouter API Key</label>
+          <input id="set-apikey" type="password" placeholder="sk-or-v1-..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">نموذج الشات والترشيحات (اقتصادي وذكي)</label>
+          <input id="set-model" type="text" placeholder="z-ai/glm-5.3-flash" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">نموذج تحليل الصور (لكاشف المانهوا)</label>
+          <input id="set-vision" type="text" placeholder="google/gemini-2.5-flash" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">قائمة الاستبعاد (Blacklist) مفصولة بفاصلة</label>
+          <input id="set-blacklist" type="text" placeholder="حريم، نهاية مفتوحة، أعمال ملغاة، ياوي" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-xs" />
+        </div>
+        <button id="save-settings" class="w-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold py-2.5 rounded-xl">حفظ الإعدادات</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Popup Modal (Roulette / Sorter) -->
+  <div id="popup-modal" class="fixed inset-0 z-50 bg-black/80 hidden items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-3xl p-5 space-y-4" id="popup-body"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
