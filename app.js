@@ -931,3 +931,55 @@ renderTop10();
       });
   };
 })();
+// --- Automatic Chapter / Episode Counter Patch ---
+(function patchChapterCounter() {
+  const origOpen = window.openDetailModal;
+  if (typeof origOpen !== 'function') return;
+
+  window.openDetailModal = async function (rawMedia) {
+    origOpen(rawMedia);
+
+    const modalBody = document.getElementById('detail-body');
+    if (!modalBody) return;
+
+    const isAnime = rawMedia.type === 'ANIME';
+    const unit = isAnime ? 'حلقة' : 'فصل';
+    const knownCount = isAnime ? rawMedia.episodes : (rawMedia.chapters || rawMedia.total);
+
+    let targetEl = document.getElementById('det-ch-count');
+    if (!targetEl) {
+      const spans = Array.from(modalBody.querySelectorAll('span'));
+      targetEl = spans.find((s) => s.textContent.trim() === 'مستمر' && s.closest('.space-y-1\\.5'));
+      if (targetEl) targetEl.id = 'det-ch-count';
+    }
+    if (!targetEl) return;
+
+    if (knownCount) {
+      targetEl.textContent = `${knownCount} ${unit}`;
+      return;
+    }
+
+    if (state?.settings?.apiKey) {
+      const title = getDisplayTitle(rawMedia);
+      targetEl.textContent = `جاري جلب عدد ${unit}...`;
+      try {
+        const ans = await callAI(
+          [{
+            role: 'user',
+            content: `ما هو أحدث رقم ${unit} وصل إليه عمل "${title}" تقريباً حتى الآن؟ أجب بعبارة قصيرة جداً مثل: حوالي 520+ ${unit}.`
+          }],
+          'أجب باختصار شديد وبدون مقدمات أو شرح.'
+        );
+        const latestEl = document.getElementById('det-ch-count');
+        if (latestEl) {
+          latestEl.innerHTML = `<span class="text-emerald-400 font-bold">${esc(ans.trim())}</span>`;
+        }
+        return;
+      } catch {
+        // Fallback if request fails
+      }
+    }
+
+    targetEl.textContent = isAnime ? 'مستمر' : 'غير محدد في AniList';
+  };
+})();
