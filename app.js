@@ -893,3 +893,41 @@ document.getElementById('trope-go-btn').onclick = () => {
 fetchExploreList();
 renderLibrary();
 renderTop10();
+// --- Live Latest Chapter Fetcher for Ongoing Manhwa (via MangaUpdates) ---
+(function enableLiveChapterCount() {
+  const _origOpen = window.openDetailModal;
+  if (typeof _origOpen !== 'function') return;
+
+  window.openDetailModal = function (rawMedia) {
+    _origOpen(rawMedia);
+
+    const isAnime = rawMedia.type === 'ANIME';
+    const hasTotal = isAnime ? rawMedia.episodes : (rawMedia.chapters || rawMedia.total);
+    if (isAnime || hasTotal) return;
+
+    const title = getDisplayTitle(rawMedia);
+    const badgeSpan = document.querySelector('#detail-body .text-slate-400');
+    if (!badgeSpan) return;
+
+    badgeSpan.textContent = 'جاري جلب آخر فصل...';
+
+    fetch('https://api.mangaupdates.com/v1/series/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ search: title, perpage: 3 })
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        const hit = (data?.results || []).find((x) => x?.record?.latest_chapter);
+        const latest = hit?.record?.latest_chapter;
+        if (latest) {
+          badgeSpan.innerHTML = `<span class="text-emerald-400 font-bold">وصلت لفصل ${latest}+</span>`;
+        } else {
+          badgeSpan.textContent = 'العدد غير مسجل';
+        }
+      })
+      .catch(() => {
+        badgeSpan.textContent = '';
+      });
+  };
+})();
