@@ -983,3 +983,60 @@ renderTop10();
     targetEl.textContent = isAnime ? 'مستمر' : 'غير محدد في AniList';
   };
 })();
+// --- Direct Gemini & OpenRouter Connection (Bypass Vercel 10s Timeout) ---
+window.callAI = async function (messages, systemPrompt = '', useVision = false) {
+  const apiKey = (state?.settings?.apiKey || '').trim();
+  if (!apiKey) throw new Error('يرجى إضافة مفتاح API من الإعدادات أولاً.');
+
+  const rawModel = (useVision ? state?.settings?.visionModel : state?.settings?.chatModel) || 'gemini-3.8-flash';
+
+  if (!apiKey.startsWith('sk-or-')) {
+    let geminiModel = rawModel.trim().replace(/^models\//i, '').replace(/\s+/g, '-').toLowerCase();
+    if (geminiModel.includes('/')) geminiModel = 'gemini-3.8-flash';
+
+    const contents = (Array.isArray(messages) ? messages : []).map((m) => {
+      const parts = [];
+      if (typeof m.content === 'string') {
+        parts.push({ text: m.content });
+      } else if (Array.isArray(m.content)) {
+        for (const item of m.content) {
+          if (item.type === 'text' && item.text) parts.push({ text: item.text });
+          else if (item.type === 'image_url' && item.image_url?.url) {
+            const match = item.image_url.url.match(/^data:(.*?);base64,(.*)$/);
+            if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+          }
+        }
+      }
+      return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+    });
+
+    const payload = { contents };
+    if (systemPrompt) payload.systemInstruction = { parts: [{ text: systemPrompt }] };
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(`[${geminiModel}] ${data?.error?.message || 'خطأ من Gemini'}`);
+    return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || 'لم يصل رد.';
+  }
+
+  const finalMessages = [];
+  if (systemPrompt) finalMessages.push({ role: 'system', content: systemPrompt });
+  if (Array.isArray(messages)) finalMessages.push(...messages);
+
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ model: rawModel || 'openrouter/free', messages: finalMessages })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data?.error?.message || 'خطأ من OpenRouter');
+  return data?.choices?.[0]?.message?.content || 'لم يصل رد.';
+};
