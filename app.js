@@ -1087,3 +1087,66 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
 
   new MutationObserver(syncBodyLock).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
+// --- Live Chapter Count from MangaUpdates API (Free & Accurate) ---
+(function initLiveChapters() {
+  const muCache = new Map();
+  let currentTitle = '';
+
+  const findBadge = (modal) => {
+    return modal.querySelector('#detail-chapters') ||
+      Array.from(modal.querySelectorAll('span, div')).find((el) =>
+        el.children.length === 0 && /AniList|فصل|جاري جلب/.test(el.textContent)
+      );
+  };
+
+  const updateChapters = async () => {
+    const modal = document.getElementById('detail-modal');
+    if (!modal || modal.classList.contains('hidden')) return;
+
+    const titleEl = modal.querySelector('#detail-title, h2, h3');
+    const title = titleEl?.textContent?.trim();
+    if (!title || title === currentTitle) return;
+    currentTitle = title;
+
+    const applyText = (text) => {
+      const badge = findBadge(modal);
+      if (badge && titleEl?.textContent?.trim() === title) {
+        badge.textContent = text;
+        badge.dataset.muLocked = title;
+      }
+    };
+
+    if (muCache.has(title)) {
+      applyText(muCache.get(title));
+      return;
+    }
+
+    try {
+      const res = await fetch('https://api.mangaupdates.com/v1/series/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ search: title, perpage: 3 })
+      });
+      const data = await res.json();
+      const record = data?.results?.[0]?.record;
+
+      if (record?.latest_chapter > 0) {
+        const label = record.completed
+          ? `✅ مكتمل (${record.latest_chapter} فصل)`
+          : `📖 ${record.latest_chapter} فصل (محدّث)`;
+        muCache.set(title, label);
+        applyText(label);
+        // إعادة التثبيت بعد ثوانٍ في حال قام الـ AI بتحديث النص برقم قديم
+        setTimeout(() => applyText(label), 3500);
+        setTimeout(() => applyText(label), 7000);
+      }
+    } catch (_) {}
+  };
+
+  const modal = document.getElementById('detail-modal');
+  if (!modal) return;
+  new MutationObserver(() => {
+    if (modal.classList.contains('hidden')) currentTitle = '';
+    else setTimeout(updateChapters, 200);
+  }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+})();
