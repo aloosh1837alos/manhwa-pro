@@ -4,7 +4,7 @@ const STORAGE_KEY = 'manhwa_pro_v1';
 const defaultState = {
   settings: {
     apiKey: '',
-    model: 'google/gemma-4-31b:free',
+    model: 'openrouter/free',
     visionModel: 'google/gemma-4-31b:free',
     blacklist: 'نهاية مفتوحة، أعمال ملغاة، حريم مبالغ فيه'
   },
@@ -16,6 +16,7 @@ const defaultState = {
 let state = loadState();
 let currentType = 'MANHWA';
 let currentLibTab = 'reading';
+let currentExplorePage = 1;
 let finderImageBase64 = null;
 const liveChapterCache = new Map();
 
@@ -102,9 +103,53 @@ const MEDIA_FIELDS = `
   }
 `;
 
-async function fetchExploreList() {
+function renderExplorePagination(pageInfo) {
+  const grid = document.getElementById('explore-grid');
+  let nav = document.getElementById('explore-pagination');
+  if (!nav) {
+    nav = document.createElement('div');
+    nav.id = 'explore-pagination';
+    nav.className = 'flex items-center justify-center gap-3 pt-4 pb-2';
+    grid.insertAdjacentElement('afterend', nav);
+  }
+
+  if (!pageInfo || (pageInfo.currentPage <= 1 && !pageInfo.hasNextPage)) {
+    nav.innerHTML = '';
+    nav.classList.add('hidden');
+    return;
+  }
+
+  nav.classList.remove('hidden');
+  const cur = pageInfo.currentPage;
+  const hasPrev = cur > 1;
+  const hasNext = Boolean(pageInfo.hasNextPage);
+
+  nav.innerHTML = `
+    <button id="pg-prev" ${!hasPrev ? 'disabled' : ''} class="px-4 py-2 rounded-xl text-xs font-bold border ${hasPrev ? 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-white' : 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed'}">◀ السابق</button>
+    <span class="bg-slate-900 border border-slate-800 px-3.5 py-2 rounded-xl text-xs font-extrabold text-emerald-400">صفحة ${cur}</span>
+    <button id="pg-next" ${!hasNext ? 'disabled' : ''} class="px-4 py-2 rounded-xl text-xs font-bold border ${hasNext ? 'bg-emerald-500 hover:bg-emerald-400 border-emerald-400 text-slate-950' : 'bg-slate-900 border-slate-800 text-slate-600 cursor-not-allowed'}">التالي ▶</button>
+  `;
+
+  if (hasPrev) {
+    document.getElementById('pg-prev').onclick = () => {
+      fetchExploreList(cur - 1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+  }
+  if (hasNext) {
+    document.getElementById('pg-next').onclick = () => {
+      fetchExploreList(cur + 1);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+  }
+}
+
+async function fetchExploreList(page = 1) {
+  currentExplorePage = page;
   const grid = document.getElementById('explore-grid');
   const loader = document.getElementById('explore-loader');
+  const nav = document.getElementById('explore-pagination');
+  if (nav) nav.classList.add('hidden');
   grid.innerHTML = '';
   loader.classList.remove('hidden');
 
@@ -114,6 +159,7 @@ async function fetchExploreList() {
   const minCh = parseInt(document.getElementById('explore-min-ch').value, 10) || 0;
 
   const vars = {
+    page: currentExplorePage,
     perPage: 24,
     sort: [search ? 'SEARCH_MATCH' : sort],
     type: currentType === 'ANIME' ? 'ANIME' : 'MANGA'
@@ -126,8 +172,13 @@ async function fetchExploreList() {
   if (minCh > 0 && currentType !== 'ANIME') vars.minCh = minCh;
 
   const query = `
-    query ($perPage: Int, $sort: [MediaSort], $type: MediaType, $country: CountryCode, $search: String, $status: MediaStatus, $minCh: Int) {
-      Page(page: 1, perPage: $perPage) {
+    query ($page: Int, $perPage: Int, $sort: [MediaSort], $type: MediaType, $country: CountryCode, $search: String, $status: MediaStatus, $minCh: Int) {
+      Page(page: $page, perPage: $perPage) {
+        pageInfo {
+          currentPage
+          hasNextPage
+          lastPage
+        }
         media(type: $type, countryOfOrigin: $country, search: $search, status: $status, chapters_greater: $minCh, sort: $sort, isAdult: false) {
           ${MEDIA_FIELDS}
         }
@@ -138,15 +189,19 @@ async function fetchExploreList() {
   try {
     const data = await anilistQuery(query, vars);
     const list = data?.Page?.media || [];
+    const pageInfo = data?.Page?.pageInfo;
     loader.classList.add('hidden');
     if (!list.length) {
       grid.innerHTML = '<div class="col-span-full text-center text-slate-400 py-8 text-sm">لا توجد نتائج مطابقة للفلاتر الحالية.</div>';
+      renderExplorePagination(null);
       return;
     }
     renderExploreCards(list, grid);
+    renderExplorePagination(pageInfo);
   } catch (e) {
     loader.classList.add('hidden');
     grid.innerHTML = `<div class="col-span-full text-center text-rose-400 py-6 text-xs">تعذر الاتصال بـ AniList: ${esc(e.message)}</div>`;
+    renderExplorePagination(null);
   }
 }
 
@@ -215,7 +270,6 @@ async function callAI(messages, systemPrompt = '', useVision = false) {
 
   const rawModel = (useVision ? state?.settings?.visionModel : state?.settings?.model) || 'openrouter/free';
 
-  // Google Gemini Direct
   if (!apiKey.startsWith('sk-or-')) {
     let geminiModel = rawModel.trim().replace(/^models\//i, '').replace(/\s+/g, '-').toLowerCase();
     if (geminiModel.includes('/')) geminiModel = 'gemini-2.5-flash';
@@ -250,7 +304,6 @@ async function callAI(messages, systemPrompt = '', useVision = false) {
     return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || 'لم يصل رد.';
   }
 
-  // OpenRouter Direct (Bypass Vercel 10s Timeout)
   const finalMessages = [];
   if (systemPrompt) finalMessages.push({ role: 'system', content: systemPrompt });
   if (Array.isArray(messages)) finalMessages.push(...messages);
@@ -335,6 +388,7 @@ ${state.settings.blacklist || 'لا يوجد'}`;
 async function runMicroTropeSearch(promptText) {
   const statusEl = document.getElementById('trope-status');
   const grid = document.getElementById('explore-grid');
+  renderExplorePagination(null);
   statusEl.classList.remove('hidden');
   statusEl.textContent = '🤖 جاري البحث بالذكاء الاصطناعي وسحب الأغلفة من AniList...';
 
@@ -480,7 +534,6 @@ function openDetailModal(rawMedia) {
   modal.classList.remove('hidden');
   modal.classList.add('flex');
 
-  // جلب عدد الفصول الحقيقي من MangaUpdates للأعمال المستمرة
   if (!isAnime && !total) {
     fetchLiveChapterCount(title, rawMedia.id);
   }
@@ -549,7 +602,6 @@ function openDetailModal(rawMedia) {
     openDetailModal(rawMedia);
   };
 
-  // Wire AI tools
   body.querySelectorAll('.ai-tool-btn').forEach(btn => {
     btn.onclick = async () => {
       const box = document.getElementById('det-ai-box');
@@ -572,7 +624,6 @@ function openDetailModal(rawMedia) {
     };
   });
 
-  // Wire AniList mini recs
   body.querySelectorAll('.rec-mini').forEach(el => {
     el.onclick = () => {
       const rec = rawMedia.recommendations.nodes.map(n => n.mediaRecommendation).find(r => r && String(r.id) === el.dataset.recId);
@@ -746,7 +797,6 @@ function renderTop10() {
   });
 }
 
-// Head-to-Head Sorter
 document.getElementById('btn-sorter').onclick = () => {
   const pool = Object.values(state.library);
   if (pool.length < 3) return alert('أضف على الأقل 3 أعمال لمكتبتك لتشغيل بطولة الترتيب!');
@@ -801,7 +851,6 @@ document.getElementById('btn-sorter').onclick = () => {
   renderMatch();
 };
 
-// Smart Roulette
 document.getElementById('btn-roulette').onclick = () => {
   const plan = Object.values(state.library).filter(x => x.libStatus === 'plan');
   const pool = plan.length ? plan : Object.values(state.library);
@@ -877,7 +926,7 @@ document.querySelectorAll('.ai-quick').forEach(btn => {
 // ===== SETTINGS & BACKUP =====
 function openSettingsModal() {
   document.getElementById('set-apikey').value = state.settings.apiKey || '';
-  document.getElementById('set-model').value = state.settings.model || 'google/gemma-4-31b:free';
+  document.getElementById('set-model').value = state.settings.model || 'openrouter/free';
   document.getElementById('set-vision').value = state.settings.visionModel || 'google/gemma-4-31b:free';
   document.getElementById('set-blacklist').value = state.settings.blacklist || '';
   document.getElementById('settings-modal').classList.remove('hidden');
@@ -891,7 +940,7 @@ document.getElementById('close-settings').onclick = () => {
 };
 document.getElementById('save-settings').onclick = () => {
   state.settings.apiKey = document.getElementById('set-apikey').value.trim();
-  state.settings.model = document.getElementById('set-model').value.trim() || 'google/gemma-4-31b:free';
+  state.settings.model = document.getElementById('set-model').value.trim() || 'openrouter/free';
   state.settings.visionModel = document.getElementById('set-vision').value.trim() || 'google/gemma-4-31b:free';
   state.settings.blacklist = document.getElementById('set-blacklist').value.trim();
   saveState();
@@ -945,7 +994,7 @@ document.querySelectorAll('.type-pill').forEach(pill => {
     document.querySelectorAll('.type-pill').forEach(p => { p.className = 'type-pill px-3.5 py-1.5 rounded-full text-xs font-bold bg-slate-800 text-slate-300 whitespace-nowrap'; });
     pill.className = 'type-pill active px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-500 text-slate-950 whitespace-nowrap';
     currentType = pill.dataset.type;
-    fetchExploreList();
+    fetchExploreList(1);
   };
 });
 
@@ -958,11 +1007,11 @@ document.querySelectorAll('.lib-pill').forEach(pill => {
   };
 });
 
-document.getElementById('explore-search-btn').onclick = fetchExploreList;
-document.getElementById('explore-search').onkeydown = e => { if (e.key === 'Enter') fetchExploreList(); };
-document.getElementById('explore-sort').onchange = fetchExploreList;
-document.getElementById('explore-status').onchange = fetchExploreList;
-document.getElementById('explore-min-ch').onchange = fetchExploreList;
+document.getElementById('explore-search-btn').onclick = () => fetchExploreList(1);
+document.getElementById('explore-search').onkeydown = e => { if (e.key === 'Enter') fetchExploreList(1); };
+document.getElementById('explore-sort').onchange = () => fetchExploreList(1);
+document.getElementById('explore-status').onchange = () => fetchExploreList(1);
+document.getElementById('explore-min-ch').onchange = () => fetchExploreList(1);
 
 // Render Micro-Trope Chips
 const chipsWrap = document.getElementById('trope-chips');
@@ -1028,6 +1077,6 @@ document.getElementById('trope-go-btn').onclick = () => {
 })();
 
 // Initial Load
-fetchExploreList();
+fetchExploreList(1);
 renderLibrary();
 renderTop10();
