@@ -1087,80 +1087,40 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
 
   new MutationObserver(syncBodyLock).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
-// --- Live Chapter Count via Server Proxy (Locked against AI overwrite) ---
-(function initLiveChapters() {
-  const muCache = new Map();
-  let currentTitle = '';
-  let lockedLabel = '';
-  let badgeObserver = null;
+// --- Intercept Chapter Count Requests & Route to MangaUpdates ---
+(function interceptChapterAI() {
+  const originalCallAI = window.callAI;
+  if (typeof originalCallAI !== 'function') return;
 
-  const findBadge = (modal) => {
-    return modal.querySelector('#detail-chapters') ||
-      Array.from(modal.querySelectorAll('span, div')).find((el) =>
-        el.children.length === 0 && /AniList|فصل|جاري جلب/.test(el.textContent)
-      );
-  };
+  window.callAI = async function (messages, systemPrompt = '', useVision = false) {
+    const text = (Array.isArray(messages) ? messages : [])
+      .map((m) => (typeof m.content === 'string' ? m.content : ''))
+      .join(' ');
 
-  const lockBadge = (modal, title, label) => {
-    const badge = findBadge(modal);
-    const titleEl = modal.querySelector('#detail-title, h2, h3');
-    if (!badge || titleEl?.textContent?.trim() !== title) return;
+    const isChapterLookup =
+      /(عدد فصول|كم فصل|إجمالي الفصول|latest chapter|how many chapters)/i.test(text) &&
+      !/(رواية|ملخص|نهاية|يحمى|مشابهة|توصية|اقتراح)/i.test(text);
 
-    lockedLabel = label;
-    if (badge.textContent !== label) badge.textContent = label;
-
-    if (badgeObserver) badgeObserver.disconnect();
-    badgeObserver = new MutationObserver(() => {
-      if (currentTitle === title && lockedLabel && badge.textContent !== lockedLabel) {
-        badge.textContent = lockedLabel;
+    if (isChapterLookup) {
+      const modal = document.getElementById('detail-modal');
+      const title = modal?.querySelector('#detail-title, h2, h3')?.textContent?.trim();
+      if (title) {
+        try {
+          const res = await fetch('/api/chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'chapters', title })
+          });
+          const data = await res.json();
+          if (data?.chapters > 0) {
+            return data.completed
+              ? `✅ مكتمل (${data.chapters} فصل)`
+              : `📖 ${data.chapters} فصل (محدّث)`;
+          }
+        } catch (_) {}
       }
-    });
-    badgeObserver.observe(badge, { childList: true, characterData: true, subtree: true });
-  };
-
-  const updateChapters = async () => {
-    const modal = document.getElementById('detail-modal');
-    if (!modal || modal.classList.contains('hidden')) return;
-
-    const titleEl = modal.querySelector('#detail-title, h2, h3');
-    const title = titleEl?.textContent?.trim();
-    if (!title || title === currentTitle) return;
-    currentTitle = title;
-    lockedLabel = '';
-    if (badgeObserver) badgeObserver.disconnect();
-
-    if (muCache.has(title)) {
-      lockBadge(modal, title, muCache.get(title));
-      return;
     }
 
-    try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'chapters', title })
-      });
-      const data = await res.json();
-
-      if (data?.chapters > 0) {
-        const label = data.completed
-          ? `✅ مكتمل (${data.chapters} فصل)`
-          : `📖 ${data.chapters} فصل (محدّث)`;
-        muCache.set(title, label);
-        lockBadge(modal, title, label);
-      }
-    } catch (_) {}
+    return originalCallAI.call(this, messages, systemPrompt, useVision);
   };
-
-  const modal = document.getElementById('detail-modal');
-  if (!modal) return;
-  new MutationObserver(() => {
-    if (modal.classList.contains('hidden')) {
-      currentTitle = '';
-      lockedLabel = '';
-      if (badgeObserver) badgeObserver.disconnect();
-    } else {
-      setTimeout(updateChapters, 250);
-    }
-  }).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
