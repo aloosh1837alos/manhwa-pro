@@ -1098,12 +1098,13 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
       .join(' ');
 
     const isChapterLookup =
-      /(عدد فصول|كم فصل|إجمالي الفصول|latest chapter|how many chapters)/i.test(text) &&
-      !/(رواية|ملخص|نهاية|يحمى|مشابهة|توصية|اقتراح)/i.test(text);
+      text.length < 350 &&
+      /(فصل|فصول|chapter)/i.test(text) &&
+      !/(رواية|ملخص|نهاية|يحمى|مشابهة|توصية|اقتراح|صورة)/i.test(text);
 
     if (isChapterLookup) {
       const modal = document.getElementById('detail-modal');
-      const title = modal?.querySelector('#detail-title, h2, h3')?.textContent?.trim();
+      const title = modal?.querySelector('#detail-title, #modal-title, h1, h2, h3')?.textContent?.trim();
       if (title) {
         try {
           const res = await fetch('/api/chat', {
