@@ -1087,7 +1087,7 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
 
   new MutationObserver(syncBodyLock).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
-// --- Live Chapter Count from MangaUpdates API (Free & Accurate) ---
+// --- Live Chapter Count via Server Proxy (MangaUpdates) ---
 (function initLiveChapters() {
   const muCache = new Map();
   let currentTitle = '';
@@ -1110,9 +1110,8 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
 
     const applyText = (text) => {
       const badge = findBadge(modal);
-      if (badge && titleEl?.textContent?.trim() === title) {
+      if (badge && titleEl?.textContent?.trim() === title && badge.textContent !== text) {
         badge.textContent = text;
-        badge.dataset.muLocked = title;
       }
     };
 
@@ -1122,23 +1121,21 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
     }
 
     try {
-      const res = await fetch('https://api.mangaupdates.com/v1/series/search', {
+      const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ search: title, perpage: 3 })
+        body: JSON.stringify({ action: 'chapters', title })
       });
       const data = await res.json();
-      const record = data?.results?.[0]?.record;
 
-      if (record?.latest_chapter > 0) {
-        const label = record.completed
-          ? `✅ مكتمل (${record.latest_chapter} فصل)`
-          : `📖 ${record.latest_chapter} فصل (محدّث)`;
+      if (data?.chapters > 0) {
+        const label = data.completed
+          ? `✅ مكتمل (${data.chapters} فصل)`
+          : `📖 ${data.chapters} فصل (محدّث)`;
         muCache.set(title, label);
         applyText(label);
-        // إعادة التثبيت بعد ثوانٍ في حال قام الـ AI بتحديث النص برقم قديم
-        setTimeout(() => applyText(label), 3500);
-        setTimeout(() => applyText(label), 7000);
+        setTimeout(() => applyText(label), 3000);
+        setTimeout(() => applyText(label), 6000);
       }
     } catch (_) {}
   };
@@ -1147,6 +1144,6 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
   if (!modal) return;
   new MutationObserver(() => {
     if (modal.classList.contains('hidden')) currentTitle = '';
-    else setTimeout(updateChapters, 200);
+    else setTimeout(updateChapters, 250);
   }).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
