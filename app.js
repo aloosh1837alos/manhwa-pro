@@ -1087,16 +1087,35 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
 
   new MutationObserver(syncBodyLock).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
-// --- Live Chapter Count via Server Proxy (MangaUpdates) ---
+// --- Live Chapter Count via Server Proxy (Locked against AI overwrite) ---
 (function initLiveChapters() {
   const muCache = new Map();
   let currentTitle = '';
+  let lockedLabel = '';
+  let badgeObserver = null;
 
   const findBadge = (modal) => {
     return modal.querySelector('#detail-chapters') ||
       Array.from(modal.querySelectorAll('span, div')).find((el) =>
         el.children.length === 0 && /AniList|فصل|جاري جلب/.test(el.textContent)
       );
+  };
+
+  const lockBadge = (modal, title, label) => {
+    const badge = findBadge(modal);
+    const titleEl = modal.querySelector('#detail-title, h2, h3');
+    if (!badge || titleEl?.textContent?.trim() !== title) return;
+
+    lockedLabel = label;
+    if (badge.textContent !== label) badge.textContent = label;
+
+    if (badgeObserver) badgeObserver.disconnect();
+    badgeObserver = new MutationObserver(() => {
+      if (currentTitle === title && lockedLabel && badge.textContent !== lockedLabel) {
+        badge.textContent = lockedLabel;
+      }
+    });
+    badgeObserver.observe(badge, { childList: true, characterData: true, subtree: true });
   };
 
   const updateChapters = async () => {
@@ -1107,16 +1126,11 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
     const title = titleEl?.textContent?.trim();
     if (!title || title === currentTitle) return;
     currentTitle = title;
-
-    const applyText = (text) => {
-      const badge = findBadge(modal);
-      if (badge && titleEl?.textContent?.trim() === title && badge.textContent !== text) {
-        badge.textContent = text;
-      }
-    };
+    lockedLabel = '';
+    if (badgeObserver) badgeObserver.disconnect();
 
     if (muCache.has(title)) {
-      applyText(muCache.get(title));
+      lockBadge(modal, title, muCache.get(title));
       return;
     }
 
@@ -1133,9 +1147,7 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
           ? `✅ مكتمل (${data.chapters} فصل)`
           : `📖 ${data.chapters} فصل (محدّث)`;
         muCache.set(title, label);
-        applyText(label);
-        setTimeout(() => applyText(label), 3000);
-        setTimeout(() => applyText(label), 6000);
+        lockBadge(modal, title, label);
       }
     } catch (_) {}
   };
@@ -1143,7 +1155,12 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
   const modal = document.getElementById('detail-modal');
   if (!modal) return;
   new MutationObserver(() => {
-    if (modal.classList.contains('hidden')) currentTitle = '';
-    else setTimeout(updateChapters, 250);
+    if (modal.classList.contains('hidden')) {
+      currentTitle = '';
+      lockedLabel = '';
+      if (badgeObserver) badgeObserver.disconnect();
+    } else {
+      setTimeout(updateChapters, 250);
+    }
   }).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
