@@ -17,6 +17,7 @@ let state = loadState();
 let currentType = 'MANHWA';
 let currentLibTab = 'reading';
 let currentExplorePage = 1;
+let currentCategory = { label: '', genre: '', tag: '', isAdult: false };
 let finderImageBase64 = null;
 const liveChapterCache = new Map();
 
@@ -44,6 +45,47 @@ function esc(str) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[m]));
 }
+
+// ===== SIDEBAR CATEGORIES DATA =====
+const SIDEBAR_GENRES = [
+  { label: '⚔️ أكشن', genre: 'Action' },
+  { label: '💕 رومانسي', genre: 'Romance' },
+  { label: '🧙‍♂️ فانتازيا', genre: 'Fantasy' },
+  { label: '🗺️ مغامرات', genre: 'Adventure' },
+  { label: '😂 كوميديا', genre: 'Comedy' },
+  { label: '🎭 دراما', genre: 'Drama' },
+  { label: '🧠 نفسي', genre: 'Psychological' },
+  { label: '🔍 غموض', genre: 'Mystery' },
+  { label: '👻 رعب', genre: 'Horror' },
+  { label: '⚡ إثارة', genre: 'Thriller' },
+  { label: '⚽ رياضي', genre: 'Sports' },
+  { label: '🚀 خيال علمي', genre: 'Sci-Fi' },
+  { label: '👁️ خارق للطبيعة', genre: 'Supernatural' },
+  { label: '☕ شريحة من الحياة', genre: 'Slice of Life' }
+];
+
+const SIDEBAR_TAGS = [
+  { label: '⏪ عودة بالزمن', tag: 'Time Manipulation' },
+  { label: '📖 انتقال لعالم / رواية', tag: 'Isekai' },
+  { label: '🔄 تناسخ', tag: 'Reincarnation' },
+  { label: '👑 شريرة / رواية نبلاء', tag: 'Villainess' },
+  { label: '🥋 موريم وفنون قتالية', tag: 'Martial Arts' },
+  { label: '☯️ زراعة طاقة', tag: 'Cultivation' },
+  { label: '🗼 زنزانات وأبراج', tag: 'Dungeon' },
+  { label: '🎮 نظام وألعاب', tag: 'Video Games' },
+  { label: '🩸 انتقام', tag: 'Revenge' },
+  { label: '🎓 أكاديمية ومدرسي', tag: 'School' },
+  { label: '🏰 سياسة وممالك', tag: 'Politics' },
+  { label: '💘 حريم', tag: 'Harem' }
+];
+
+const SIDEBAR_ADULT = [
+  { label: '🔥 إيتشي (Ecchi)', genre: 'Ecchi', isAdult: false },
+  { label: '🔞 إيروتيك / +18 (الكل)', isAdult: true },
+  { label: '💋 رومانسي +18', genre: 'Romance', isAdult: true },
+  { label: '🌶️ دراما +18', genre: 'Drama', isAdult: true },
+  { label: '🔞 صريح (Hentai)', genre: 'Hentai', isAdult: true }
+];
 
 // ===== MICRO-TROPES PRESETS =====
 const MICRO_TROPES = [
@@ -84,6 +126,7 @@ const MEDIA_FIELDS = `
   averageScore
   popularity
   genres
+  isAdult
   description(asHtml: false)
   nextAiringEpisode { episode timeUntilAiring }
   recommendations(perPage: 4, sort: RATING_DESC) {
@@ -102,6 +145,39 @@ const MEDIA_FIELDS = `
     }
   }
 `;
+
+function renderActiveCategoryBanner() {
+  const grid = document.getElementById('explore-grid');
+  let bar = document.getElementById('active-cat-bar');
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'active-cat-bar';
+    bar.className = 'hidden mb-3 flex items-center justify-between bg-slate-900 border border-emerald-500/40 rounded-2xl px-3.5 py-2 text-xs';
+    grid.insertAdjacentElement('beforebegin', bar);
+  }
+
+  if (!currentCategory.label) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  const isAdultStyle = currentCategory.isAdult ? 'text-rose-400' : 'text-emerald-400';
+  bar.innerHTML = `
+    <div class="flex items-center gap-2">
+      <span class="text-slate-400">التصنيف النشط:</span>
+      <span class="font-extrabold ${isAdultStyle}">${esc(currentCategory.label)}</span>
+    </div>
+    <button id="clear-cat-btn" class="bg-slate-800 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 px-2.5 py-1 rounded-lg font-bold transition">✕ إلغاء</button>
+  `;
+
+  document.getElementById('clear-cat-btn').onclick = () => {
+    currentCategory = { label: '', genre: '', tag: '', isAdult: false };
+    renderActiveCategoryBanner();
+    fetchExploreList(1);
+  };
+}
 
 function renderExplorePagination(pageInfo) {
   const grid = document.getElementById('explore-grid');
@@ -146,6 +222,8 @@ function renderExplorePagination(pageInfo) {
 
 async function fetchExploreList(page = 1) {
   currentExplorePage = page;
+  renderActiveCategoryBanner();
+
   const grid = document.getElementById('explore-grid');
   const loader = document.getElementById('explore-loader');
   const nav = document.getElementById('explore-pagination');
@@ -162,7 +240,8 @@ async function fetchExploreList(page = 1) {
     page: currentExplorePage,
     perPage: 24,
     sort: [search ? 'SEARCH_MATCH' : sort],
-    type: currentType === 'ANIME' ? 'ANIME' : 'MANGA'
+    type: currentType === 'ANIME' ? 'ANIME' : 'MANGA',
+    isAdult: Boolean(currentCategory.isAdult)
   };
   if (currentType === 'MANHWA') vars.country = 'KR';
   if (currentType === 'MANHUA') vars.country = 'CN';
@@ -170,16 +249,18 @@ async function fetchExploreList(page = 1) {
   if (search) vars.search = search;
   if (status) vars.status = status;
   if (minCh > 0 && currentType !== 'ANIME') vars.minCh = minCh;
+  if (currentCategory.genre) vars.genre = currentCategory.genre;
+  if (currentCategory.tag) vars.tag = currentCategory.tag;
 
   const query = `
-    query ($page: Int, $perPage: Int, $sort: [MediaSort], $type: MediaType, $country: CountryCode, $search: String, $status: MediaStatus, $minCh: Int) {
+    query ($page: Int, $perPage: Int, $sort: [MediaSort], $type: MediaType, $country: CountryCode, $search: String, $status: MediaStatus, $minCh: Int, $genre: String, $tag: String, $isAdult: Boolean) {
       Page(page: $page, perPage: $perPage) {
         pageInfo {
           currentPage
           hasNextPage
           lastPage
         }
-        media(type: $type, countryOfOrigin: $country, search: $search, status: $status, chapters_greater: $minCh, sort: $sort, isAdult: false) {
+        media(type: $type, countryOfOrigin: $country, search: $search, status: $status, chapters_greater: $minCh, genre: $genre, tag: $tag, isAdult: $isAdult, sort: $sort) {
           ${MEDIA_FIELDS}
         }
       }
@@ -208,7 +289,7 @@ async function fetchExploreList(page = 1) {
 async function searchSingleTitleOnAniList(titleName) {
   const query = `
     query ($search: String) {
-      Media(search: $search, isAdult: false) {
+      Media(search: $search) {
         ${MEDIA_FIELDS}
       }
     }
@@ -245,6 +326,7 @@ function renderExploreCards(list, container) {
       <div class="relative">
         <img src="${esc(m.coverImage?.large || m.coverImage?.medium)}" class="w-full card-cover bg-slate-800" loading="lazy" />
         ${m.averageScore ? `<span class="absolute top-2 right-2 bg-black/75 text-amber-400 font-bold text-[11px] px-2 py-0.5 rounded-lg">★ ${m.averageScore}%</span>` : ''}
+        ${m.isAdult ? `<span class="absolute bottom-2 right-2 bg-rose-600/90 text-white font-extrabold text-[10px] px-1.5 py-0.5 rounded-md">+18</span>` : ''}
         ${inLib ? `<span class="absolute top-2 left-2 bg-emerald-500 text-slate-950 font-extrabold text-[10px] px-2 py-0.5 rounded-lg">بمكتبتي</span>` : ''}
       </div>
       <div class="p-2.5 flex-1 flex flex-col justify-between gap-1.5">
@@ -258,6 +340,159 @@ function renderExploreCards(list, container) {
     card.onclick = () => openDetailModal(m);
     container.appendChild(card);
   });
+}
+
+// ===== SIDEBAR DRAWER (☰) =====
+function initSidebarMenu() {
+  const settingsBtn = document.getElementById('btn-settings');
+  if (!settingsBtn || document.getElementById('btn-sidebar-menu')) return;
+
+  // Add ☰ button cleanly next to header buttons
+  const menuBtn = document.createElement('button');
+  menuBtn.id = 'btn-sidebar-menu';
+  menuBtn.title = 'القائمة والتصنيفات';
+  menuBtn.className = 'w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-400 flex items-center justify-center text-xl font-bold transition shrink-0';
+  menuBtn.innerHTML = '☰';
+  settingsBtn.parentElement.appendChild(menuBtn);
+
+  // Create Drawer Overlay & Panel
+  const drawerWrap = document.createElement('div');
+  drawerWrap.id = 'sidebar-drawer';
+  drawerWrap.className = 'fixed inset-0 z-50 hidden';
+  drawerWrap.innerHTML = `
+    <div id="sidebar-backdrop" class="absolute inset-0 bg-black/70 backdrop-blur-sm transition-opacity opacity-0"></div>
+    <aside id="sidebar-panel" class="absolute top-0 right-0 h-full w-80 max-w-[85vw] bg-slate-950 border-l border-slate-800 shadow-2xl flex flex-col transform translate-x-full transition-transform duration-300">
+      <div class="p-4 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-sm">M</div>
+          <div>
+            <div class="font-extrabold text-sm text-white">القائمة والتصنيفات</div>
+            <div class="text-[10px] text-slate-400">تصفح كل التصنيفات والثيمات</div>
+          </div>
+        </div>
+        <button id="close-sidebar" class="w-8 h-8 rounded-lg bg-slate-900 border border-slate-800 text-slate-400 hover:text-white text-xl flex items-center justify-center">&times;</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto overscroll-contain p-4 space-y-5 pb-12">
+        <!-- Quick Navigation -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-bold text-slate-400 px-1">الأقسام الرئيسية</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button data-nav="explore" class="sb-nav-btn bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-right">🔥 استكشاف</button>
+            <button data-nav="library" class="sb-nav-btn bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-right">📚 مكتبتي</button>
+            <button data-nav="finder" class="sb-nav-btn bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-right">🔍 كاشف الصور</button>
+            <button data-nav="top10" class="sb-nav-btn bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-right">🏆 التوب 10</button>
+            <button data-nav="advisor" class="sb-nav-btn bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-right">🤖 المستشار</button>
+            <button id="sb-open-settings" class="bg-slate-900 hover:bg-slate-800 border border-slate-800 rounded-xl px-3 py-2 text-xs font-bold text-right">⚙️ الإعدادات</button>
+          </div>
+        </div>
+
+        <!-- Reset All Categories -->
+        <button id="sb-reset-cat" class="w-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 rounded-xl py-2 text-xs font-extrabold transition">
+          ✨ عرض كل الأعمال (بدون تصنيف)
+        </button>
+
+        <!-- Genres -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-bold text-emerald-400 px-1">🏷️ التصنيفات الأساسية</div>
+          <div id="sb-genres-wrap" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Manhwa Themes / Tags -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-bold text-cyan-400 px-1">⚔️ ثيمات المانهوا والروايات</div>
+          <div id="sb-tags-wrap" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- Adult / 18+ / Erotic -->
+        <div class="space-y-2 bg-rose-950/20 border border-rose-500/25 rounded-2xl p-3">
+          <div class="text-[11px] font-extrabold text-rose-400">🔞 تصنيفات البالغين (18+ / Erotic)</div>
+          <div id="sb-adult-wrap" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+    </aside>
+  `;
+  document.body.appendChild(drawerWrap);
+
+  const backdrop = document.getElementById('sidebar-backdrop');
+  const panel = document.getElementById('sidebar-panel');
+
+  const openSidebar = () => {
+    drawerWrap.classList.remove('hidden');
+    requestAnimationFrame(() => {
+      backdrop.classList.remove('opacity-0');
+      panel.classList.remove('translate-x-full');
+    });
+  };
+
+  const closeSidebar = () => {
+    backdrop.classList.add('opacity-0');
+    panel.classList.add('translate-x-full');
+    setTimeout(() => drawerWrap.classList.add('hidden'), 280);
+  };
+
+  menuBtn.onclick = openSidebar;
+  backdrop.onclick = closeSidebar;
+  document.getElementById('close-sidebar').onclick = closeSidebar;
+
+  const selectCategory = (cat) => {
+    currentCategory = {
+      label: cat.label || '',
+      genre: cat.genre || '',
+      tag: cat.tag || '',
+      isAdult: Boolean(cat.isAdult)
+    };
+    const exploreNav = document.querySelector('.nav-btn[data-tab="explore"]');
+    if (exploreNav) exploreNav.click();
+    closeSidebar();
+    fetchExploreList(1);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Populate Genres
+  const gWrap = document.getElementById('sb-genres-wrap');
+  SIDEBAR_GENRES.forEach(item => {
+    const b = document.createElement('button');
+    b.className = 'bg-slate-900 hover:bg-emerald-500/20 border border-slate-800 hover:border-emerald-500/50 text-slate-200 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition';
+    b.textContent = item.label;
+    b.onclick = () => selectCategory(item);
+    gWrap.appendChild(b);
+  });
+
+  // Populate Tags
+  const tWrap = document.getElementById('sb-tags-wrap');
+  SIDEBAR_TAGS.forEach(item => {
+    const b = document.createElement('button');
+    b.className = 'bg-slate-900 hover:bg-cyan-500/20 border border-slate-800 hover:border-cyan-500/50 text-slate-200 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition';
+    b.textContent = item.label;
+    b.onclick = () => selectCategory(item);
+    tWrap.appendChild(b);
+  });
+
+  // Populate Adult / 18+
+  const aWrap = document.getElementById('sb-adult-wrap');
+  SIDEBAR_ADULT.forEach(item => {
+    const b = document.createElement('button');
+    b.className = 'bg-slate-900/90 hover:bg-rose-500/25 border border-rose-500/30 hover:border-rose-400 text-rose-200 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition';
+    b.textContent = item.label;
+    b.onclick = () => selectCategory(item);
+    aWrap.appendChild(b);
+  });
+
+  document.getElementById('sb-reset-cat').onclick = () => selectCategory({ label: '', genre: '', tag: '', isAdult: false });
+
+  drawerWrap.querySelectorAll('.sb-nav-btn').forEach(btn => {
+    btn.onclick = () => {
+      const target = document.querySelector(`.nav-btn[data-tab="${btn.dataset.nav}"]`);
+      if (target) target.click();
+      closeSidebar();
+    };
+  });
+
+  document.getElementById('sb-open-settings').onclick = () => {
+    closeSidebar();
+    openSettingsModal();
+  };
 }
 
 // ===== DIRECT AI HELPER (OPENROUTER & GEMINI) =====
@@ -1077,6 +1312,7 @@ document.getElementById('trope-go-btn').onclick = () => {
 })();
 
 // Initial Load
+initSidebarMenu();
 fetchExploreList(1);
 renderLibrary();
 renderTop10();
