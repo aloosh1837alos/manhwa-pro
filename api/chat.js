@@ -11,9 +11,11 @@ module.exports = async (req, res) => {
 
     const cleanKey = apiKey.trim();
 
-    // أي مفتاح لا يبدأ بـ sk-or- يتم التعامل معه كمفتاح Google Gemini (AIza أو AQ.)
     if (!cleanKey.startsWith('sk-or-')) {
-      const geminiModel = (model && !model.includes('/')) ? model : 'gemini-2.5-flash';
+      let geminiModel = (model || 'gemini-3.8-flash').trim();
+      geminiModel = geminiModel.replace(/^models\//i, '').replace(/\s+/g, '-').toLowerCase();
+      if (geminiModel.includes('/')) geminiModel = 'gemini-3.8-flash';
+
       const contents = (Array.isArray(messages) ? messages : []).map((m) => {
         const parts = [];
         if (typeof m.content === 'string') {
@@ -36,12 +38,15 @@ module.exports = async (req, res) => {
         };
       });
 
-      const payload = { contents };
+      const payload = {
+        contents,
+        generationConfig: { maxOutputTokens: 1024 }
+      };
       if (systemPrompt) {
         payload.systemInstruction = { parts: [{ text: systemPrompt }] };
       }
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${encodeURIComponent(cleanKey)}`;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(cleanKey)}`;
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -51,7 +56,7 @@ module.exports = async (req, res) => {
       const data = await response.json();
       if (!response.ok) {
         return res.status(response.status).json({
-          error: data?.error?.message || 'حدث خطأ من Google Gemini، تأكد من المفتاح.'
+          error: `[${geminiModel}] ${data?.error?.message || 'حدث خطأ من Google Gemini.'}`
         });
       }
 
@@ -59,7 +64,6 @@ module.exports = async (req, res) => {
       return res.status(200).json({ reply });
     }
 
-    // OpenRouter API
     const finalMessages = [];
     if (systemPrompt) finalMessages.push({ role: 'system', content: systemPrompt });
     if (Array.isArray(messages)) finalMessages.push(...messages);
