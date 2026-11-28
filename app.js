@@ -1040,3 +1040,50 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
   if (!res.ok) throw new Error(data?.error?.message || 'خطأ من OpenRouter');
   return data?.choices?.[0]?.message?.content || 'لم يصل رد.';
 };
+// --- Lock Background Scroll & Fix iOS Modal ---
+(function fixMobileModal() {
+  const style = document.createElement('style');
+  style.textContent = `
+    body.modal-open {
+      overflow: hidden !important;
+      position: fixed !important;
+      width: 100% !important;
+    }
+    #detail-modal {
+      position: fixed !important;
+      inset: 0 !important;
+      height: 100dvh !important;
+      align-items: flex-start !important;
+      overflow-y: auto !important;
+      overscroll-behavior: contain !important;
+      -webkit-overflow-scrolling: touch !important;
+      padding: 24px 12px 80px !important;
+    }
+    #detail-modal > div {
+      max-height: none !important;
+      overflow: visible !important;
+      margin: 0 auto !important;
+    }
+  `;
+  document.head.appendChild(style);
+
+  const modal = document.getElementById('detail-modal');
+  if (!modal) return;
+
+  let scrollY = 0;
+  const syncBodyLock = () => {
+    const isOpen = !modal.classList.contains('hidden');
+    if (isOpen && !document.body.classList.contains('modal-open')) {
+      scrollY = window.scrollY;
+      document.body.style.top = `-${scrollY}px`;
+      document.body.classList.add('modal-open');
+      modal.scrollTop = 0;
+    } else if (!isOpen && document.body.classList.contains('modal-open')) {
+      document.body.classList.remove('modal-open');
+      document.body.style.top = '';
+      window.scrollTo(0, scrollY);
+    }
+  };
+
+  new MutationObserver(syncBodyLock).observe(modal, { attributes: true, attributeFilter: ['class'] });
+})();
