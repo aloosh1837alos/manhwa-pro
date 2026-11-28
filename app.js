@@ -4,12 +4,12 @@ const STORAGE_KEY = 'manhwa_pro_v1';
 const defaultState = {
   settings: {
     apiKey: '',
-    model: 'z-ai/glm-5.3-flash',
-    visionModel: 'google/gemini-2.5-flash',
+    model: 'google/gemma-4-31b:free',
+    visionModel: 'google/gemma-4-31b:free',
     blacklist: 'نهاية مفتوحة، أعمال ملغاة، حريم مبالغ فيه'
   },
-  library: {}, // { [id]: { id, title, cover, type, country, status, total, progress, libStatus, url, bingeTarget, notes, ratings:{story,art,chars,ending}, score, genres } }
-  top10: [],   // array of media IDs
+  library: {},
+  top10: [],
   chatHistory: []
 };
 
@@ -17,6 +17,7 @@ let state = loadState();
 let currentType = 'MANHWA';
 let currentLibTab = 'reading';
 let finderImageBase64 = null;
+const liveChapterCache = new Map();
 
 function loadState() {
   try {
@@ -38,7 +39,9 @@ function saveState() {
 }
 
 function esc(str) {
-  return String(str || '').replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+  return String(str || '').replace(/[&<>"']/g, m => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[m]));
 }
 
 // ===== MICRO-TROPES PRESETS =====
@@ -202,25 +205,106 @@ function renderExploreCards(list, container) {
   });
 }
 
-// ===== OPENROUTER HELPER =====
+// ===== DIRECT AI HELPER (OPENROUTER & GEMINI) =====
 async function callAI(messages, systemPrompt = '', useVision = false) {
-  if (!state.settings.apiKey) {
+  const apiKey = (state?.settings?.apiKey || '').trim();
+  if (!apiKey) {
     openSettingsModal();
-    throw new Error('يرجى إدخال مفتاح OpenRouter API أولاً.');
+    throw new Error('يرجى إدخال مفتاح API من الإعدادات أولاً.');
   }
-  const res = await fetch('/api/chat', {
+
+  const rawModel = (useVision ? state?.settings?.visionModel : state?.settings?.model) || 'openrouter/free';
+
+  // Google Gemini Direct
+  if (!apiKey.startsWith('sk-or-')) {
+    let geminiModel = rawModel.trim().replace(/^models\//i, '').replace(/\s+/g, '-').toLowerCase();
+    if (geminiModel.includes('/')) geminiModel = 'gemini-2.5-flash';
+
+    const contents = (Array.isArray(messages) ? messages : []).map((m) => {
+      const parts = [];
+      if (typeof m.content === 'string') {
+        parts.push({ text: m.content });
+      } else if (Array.isArray(m.content)) {
+        for (const item of m.content) {
+          if (item.type === 'text' && item.text) parts.push({ text: item.text });
+          else if (item.type === 'image_url' && item.image_url?.url) {
+            const match = item.image_url.url.match(/^data:(.*?);base64,(.*)$/);
+            if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+          }
+        }
+      }
+      return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+    });
+
+    const payload = { contents };
+    if (systemPrompt) payload.systemInstruction = { parts: [{ text: systemPrompt }] };
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(`[${geminiModel}] ${data?.error?.message || 'خطأ من Gemini'}`);
+    return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || 'لم يصل رد.';
+  }
+
+  // OpenRouter Direct (Bypass Vercel 10s Timeout)
+  const finalMessages = [];
+  if (systemPrompt) finalMessages.push({ role: 'system', content: systemPrompt });
+  if (Array.isArray(messages)) finalMessages.push(...messages);
+
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      apiKey: state.settings.apiKey,
-      model: useVision ? state.settings.visionModel : state.settings.model,
-      messages,
-      systemPrompt
-    })
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ model: rawModel.trim() || 'openrouter/free', messages: finalMessages })
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'خطأ في الاتصال بالـ AI');
-  return data.reply;
+  if (!res.ok) throw new Error(data?.error?.message || 'خطأ من OpenRouter');
+  return data?.choices?.[0]?.message?.content || 'لم يصل رد.';
+}
+
+// ===== LIVE CHAPTER COUNT (MANGAUPDATES VIA VERCEL PROXY) =====
+async function fetchLiveChapterCount(title, expectedId) {
+  const el = document.getElementById('det-ch-count');
+  if (!el) return;
+
+  if (liveChapterCache.has(title)) {
+    el.innerHTML = liveChapterCache.get(title);
+    return;
+  }
+
+  el.textContent = 'جاري جلب آخر فصل...';
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'chapters', title })
+    });
+    const data = await res.json();
+
+    const currentEl = document.getElementById('det-ch-count');
+    if (!currentEl || currentEl.dataset.mediaId !== String(expectedId)) return;
+
+    if (data?.chapters > 0) {
+      const html = data.completed
+        ? `<span class="text-emerald-400 font-bold">✅ مكتمل (${data.chapters} فصل)</span>`
+        : `<span class="text-emerald-400 font-bold">📖 ${data.chapters} فصل (محدّث)</span>`;
+      liveChapterCache.set(title, html);
+      currentEl.innerHTML = html;
+    } else {
+      currentEl.textContent = 'مستمر';
+    }
+  } catch {
+    const currentEl = document.getElementById('det-ch-count');
+    if (currentEl && currentEl.dataset.mediaId === String(expectedId)) {
+      currentEl.textContent = 'مستمر';
+    }
+  }
 }
 
 function buildLibraryContext() {
@@ -284,8 +368,9 @@ function openDetailModal(rawMedia) {
   const libItem = state.library[rawMedia.id];
   const title = getDisplayTitle(rawMedia);
   const cover = rawMedia.coverImage?.large || rawMedia.coverImage?.medium || rawMedia.cover;
-  const total = rawMedia.type === 'ANIME' ? rawMedia.episodes : (rawMedia.chapters || rawMedia.total);
-  const unit = rawMedia.type === 'ANIME' ? 'حلقة' : 'فصل';
+  const isAnime = rawMedia.type === 'ANIME';
+  const total = isAnime ? rawMedia.episodes : (rawMedia.chapters || rawMedia.total);
+  const unit = isAnime ? 'حلقة' : 'فصل';
   const progress = libItem?.progress || 0;
   const isTop10 = state.top10.includes(rawMedia.id);
 
@@ -304,11 +389,11 @@ function openDetailModal(rawMedia) {
       <div class="flex gap-3">
         <img src="${esc(cover)}" class="w-24 h-36 object-cover rounded-2xl border border-slate-700 shrink-0" />
         <div class="space-y-1.5">
-          <h3 class="font-extrabold text-base text-white leading-snug">${esc(title)}</h3>
+          <h3 id="detail-title" class="font-extrabold text-base text-white leading-snug">${esc(title)}</h3>
           <div class="flex flex-wrap gap-1.5 items-center text-xs">
             ${statusBadge(rawMedia.status)}
             ${rawMedia.averageScore ? `<span class="text-amber-400 font-bold">★ ${rawMedia.averageScore}%</span>` : ''}
-            <span class="text-slate-400">${total ? `${total} ${unit}` : 'مستمر'}</span>
+            <span id="det-ch-count" data-media-id="${esc(rawMedia.id)}" class="text-slate-400">${total ? `${total} ${unit}` : 'مستمر'}</span>
           </div>
           <div class="flex flex-wrap gap-1">${(rawMedia.genres || []).slice(0, 4).map(g => `<span class="bg-slate-800 text-slate-300 text-[10px] px-2 py-0.5 rounded-full">${esc(g)}</span>`).join('')}</div>
         </div>
@@ -394,6 +479,11 @@ function openDetailModal(rawMedia) {
 
   modal.classList.remove('hidden');
   modal.classList.add('flex');
+
+  // جلب عدد الفصول الحقيقي من MangaUpdates للأعمال المستمرة
+  if (!isAnime && !total) {
+    fetchLiveChapterCount(title, rawMedia.id);
+  }
 
   document.getElementById('close-detail').onclick = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
   document.getElementById('det-plus').onclick = () => { document.getElementById('det-prog').value = (parseInt(document.getElementById('det-prog').value, 10) || 0) + 1; };
@@ -787,8 +877,8 @@ document.querySelectorAll('.ai-quick').forEach(btn => {
 // ===== SETTINGS & BACKUP =====
 function openSettingsModal() {
   document.getElementById('set-apikey').value = state.settings.apiKey || '';
-  document.getElementById('set-model').value = state.settings.model || 'z-ai/glm-5.3-flash';
-  document.getElementById('set-vision').value = state.settings.visionModel || 'google/gemini-2.5-flash';
+  document.getElementById('set-model').value = state.settings.model || 'google/gemma-4-31b:free';
+  document.getElementById('set-vision').value = state.settings.visionModel || 'google/gemma-4-31b:free';
   document.getElementById('set-blacklist').value = state.settings.blacklist || '';
   document.getElementById('settings-modal').classList.remove('hidden');
   document.getElementById('settings-modal').classList.add('flex');
@@ -801,8 +891,8 @@ document.getElementById('close-settings').onclick = () => {
 };
 document.getElementById('save-settings').onclick = () => {
   state.settings.apiKey = document.getElementById('set-apikey').value.trim();
-  state.settings.model = document.getElementById('set-model').value.trim() || 'z-ai/glm-5.3-flash';
-  state.settings.visionModel = document.getElementById('set-vision').value.trim() || 'google/gemini-2.5-flash';
+  state.settings.model = document.getElementById('set-model').value.trim() || 'google/gemma-4-31b:free';
+  state.settings.visionModel = document.getElementById('set-vision').value.trim() || 'google/gemma-4-31b:free';
   state.settings.blacklist = document.getElementById('set-blacklist').value.trim();
   saveState();
   document.getElementById('settings-modal').classList.add('hidden');
@@ -889,158 +979,7 @@ document.getElementById('trope-go-btn').onclick = () => {
   if (q) runMicroTropeSearch(q);
 };
 
-// Initial Load
-fetchExploreList();
-renderLibrary();
-renderTop10();
-// --- Live Latest Chapter Fetcher for Ongoing Manhwa (via MangaUpdates) ---
-(function enableLiveChapterCount() {
-  const _origOpen = window.openDetailModal;
-  if (typeof _origOpen !== 'function') return;
-
-  window.openDetailModal = function (rawMedia) {
-    _origOpen(rawMedia);
-
-    const isAnime = rawMedia.type === 'ANIME';
-    const hasTotal = isAnime ? rawMedia.episodes : (rawMedia.chapters || rawMedia.total);
-    if (isAnime || hasTotal) return;
-
-    const title = getDisplayTitle(rawMedia);
-    const badgeSpan = document.querySelector('#detail-body .text-slate-400');
-    if (!badgeSpan) return;
-
-    badgeSpan.textContent = 'جاري جلب آخر فصل...';
-
-    fetch('https://api.mangaupdates.com/v1/series/search', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ search: title, perpage: 3 })
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        const hit = (data?.results || []).find((x) => x?.record?.latest_chapter);
-        const latest = hit?.record?.latest_chapter;
-        if (latest) {
-          badgeSpan.innerHTML = `<span class="text-emerald-400 font-bold">وصلت لفصل ${latest}+</span>`;
-        } else {
-          badgeSpan.textContent = 'العدد غير مسجل';
-        }
-      })
-      .catch(() => {
-        badgeSpan.textContent = '';
-      });
-  };
-})();
-// --- Automatic Chapter / Episode Counter Patch ---
-(function patchChapterCounter() {
-  const origOpen = window.openDetailModal;
-  if (typeof origOpen !== 'function') return;
-
-  window.openDetailModal = async function (rawMedia) {
-    origOpen(rawMedia);
-
-    const modalBody = document.getElementById('detail-body');
-    if (!modalBody) return;
-
-    const isAnime = rawMedia.type === 'ANIME';
-    const unit = isAnime ? 'حلقة' : 'فصل';
-    const knownCount = isAnime ? rawMedia.episodes : (rawMedia.chapters || rawMedia.total);
-
-    let targetEl = document.getElementById('det-ch-count');
-    if (!targetEl) {
-      const spans = Array.from(modalBody.querySelectorAll('span'));
-      targetEl = spans.find((s) => s.textContent.trim() === 'مستمر' && s.closest('.space-y-1\\.5'));
-      if (targetEl) targetEl.id = 'det-ch-count';
-    }
-    if (!targetEl) return;
-
-    if (knownCount) {
-      targetEl.textContent = `${knownCount} ${unit}`;
-      return;
-    }
-
-    if (state?.settings?.apiKey) {
-      const title = getDisplayTitle(rawMedia);
-      targetEl.textContent = `جاري جلب عدد ${unit}...`;
-      try {
-        const ans = await callAI(
-          [{
-            role: 'user',
-            content: `ما هو أحدث رقم ${unit} وصل إليه عمل "${title}" تقريباً حتى الآن؟ أجب بعبارة قصيرة جداً مثل: حوالي 520+ ${unit}.`
-          }],
-          'أجب باختصار شديد وبدون مقدمات أو شرح.'
-        );
-        const latestEl = document.getElementById('det-ch-count');
-        if (latestEl) {
-          latestEl.innerHTML = `<span class="text-emerald-400 font-bold">${esc(ans.trim())}</span>`;
-        }
-        return;
-      } catch {
-        // Fallback if request fails
-      }
-    }
-
-    targetEl.textContent = isAnime ? 'مستمر' : 'غير محدد في AniList';
-  };
-})();
-// --- Direct Gemini & OpenRouter Connection (Bypass Vercel 10s Timeout) ---
-window.callAI = async function (messages, systemPrompt = '', useVision = false) {
-  const apiKey = (state?.settings?.apiKey || '').trim();
-  if (!apiKey) throw new Error('يرجى إضافة مفتاح API من الإعدادات أولاً.');
-
-  const rawModel = (useVision ? state?.settings?.visionModel : state?.settings?.chatModel) || 'gemini-3.8-flash';
-
-  if (!apiKey.startsWith('sk-or-')) {
-    let geminiModel = rawModel.trim().replace(/^models\//i, '').replace(/\s+/g, '-').toLowerCase();
-    if (geminiModel.includes('/')) geminiModel = 'gemini-3.8-flash';
-
-    const contents = (Array.isArray(messages) ? messages : []).map((m) => {
-      const parts = [];
-      if (typeof m.content === 'string') {
-        parts.push({ text: m.content });
-      } else if (Array.isArray(m.content)) {
-        for (const item of m.content) {
-          if (item.type === 'text' && item.text) parts.push({ text: item.text });
-          else if (item.type === 'image_url' && item.image_url?.url) {
-            const match = item.image_url.url.match(/^data:(.*?);base64,(.*)$/);
-            if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
-          }
-        }
-      }
-      return { role: m.role === 'assistant' ? 'model' : 'user', parts };
-    });
-
-    const payload = { contents };
-    if (systemPrompt) payload.systemInstruction = { parts: [{ text: systemPrompt }] };
-
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(`[${geminiModel}] ${data?.error?.message || 'خطأ من Gemini'}`);
-    return data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || 'لم يصل رد.';
-  }
-
-  const finalMessages = [];
-  if (systemPrompt) finalMessages.push({ role: 'system', content: systemPrompt });
-  if (Array.isArray(messages)) finalMessages.push(...messages);
-
-  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${apiKey}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ model: rawModel || 'openrouter/free', messages: finalMessages })
-  });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.error?.message || 'خطأ من OpenRouter');
-  return data?.choices?.[0]?.message?.content || 'لم يصل رد.';
-};
-// --- Lock Background Scroll & Fix iOS Modal ---
+// ===== IOS MODAL SCROLL FIX =====
 (function fixMobileModal() {
   const style = document.createElement('style');
   style.textContent = `
@@ -1087,40 +1026,8 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
 
   new MutationObserver(syncBodyLock).observe(modal, { attributes: true, attributeFilter: ['class'] });
 })();
-// --- Intercept Chapter Count Requests & Route to MangaUpdates ---
-(function interceptChapterAI() {
-  const originalCallAI = window.callAI;
-  if (typeof originalCallAI !== 'function') return;
 
-  window.callAI = async function (messages, systemPrompt = '', useVision = false) {
-    const msgText = (Array.isArray(messages) ? messages : [])
-      .map((m) => (typeof m.content === 'string' ? m.content : ''))
-      .join(' ');
-    const fullText = `${systemPrompt || ''} ${msgText}`;
-
-    const isOtherTool = /(رواية|ملخص|نهاية|يحمى|مشابهة|توصية|اقتراح|صورة|تحليل|تقييم|شخصيات|خطة|مكتبتي)/i.test(fullText);
-    const isChapterLookup = !useVision && !isOtherTool && /(فصل|فصول|chapter|حوالي)/i.test(fullText);
-
-    if (isChapterLookup) {
-      const modal = document.getElementById('detail-modal');
-      const title = modal?.querySelector('#detail-title, #modal-title, h1, h2, h3')?.textContent?.trim();
-      if (title) {
-        try {
-          const res = await fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ action: 'chapters', title })
-          });
-          const data = await res.json();
-          if (data?.chapters > 0) {
-            return data.completed
-              ? `✅ مكتمل (${data.chapters} فصل)`
-              : `📖 ${data.chapters} فصل (محدّث)`;
-          }
-        } catch (_) {}
-      }
-    }
-
-    return originalCallAI.call(this, messages, systemPrompt, useVision);
-  };
-})();
+// Initial Load
+fetchExploreList();
+renderLibrary();
+renderTop10();
