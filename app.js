@@ -1093,14 +1093,13 @@ window.callAI = async function (messages, systemPrompt = '', useVision = false) 
   if (typeof originalCallAI !== 'function') return;
 
   window.callAI = async function (messages, systemPrompt = '', useVision = false) {
-    const text = (Array.isArray(messages) ? messages : [])
+    const msgText = (Array.isArray(messages) ? messages : [])
       .map((m) => (typeof m.content === 'string' ? m.content : ''))
       .join(' ');
+    const fullText = `${systemPrompt || ''} ${msgText}`;
 
-    const isChapterLookup =
-      text.length < 350 &&
-      /(فصل|فصول|chapter)/i.test(text) &&
-      !/(رواية|ملخص|نهاية|يحمى|مشابهة|توصية|اقتراح|صورة)/i.test(text);
+    const isOtherTool = /(رواية|ملخص|نهاية|يحمى|مشابهة|توصية|اقتراح|صورة|تحليل|تقييم|شخصيات|خطة|مكتبتي)/i.test(fullText);
+    const isChapterLookup = !useVision && !isOtherTool && /(فصل|فصول|chapter|حوالي)/i.test(fullText);
 
     if (isChapterLookup) {
       const modal = document.getElementById('detail-modal');
